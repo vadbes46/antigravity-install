@@ -9,7 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" && cd "$SCRIPT_DIR/."
 . "$SCRIPT_DIR/helpers/common.sh"
 
 OPTIONS=(
-    "install" "install Agent/IDE"
+    "install" "install Agent/IDE/CLI"
     "sync"    "sync conversation metadata"
 )
 
@@ -25,7 +25,7 @@ show_menu() {
     echo -e "${CYAN}==================================================${NC}"
     echo -e "${CYAN}              Antigravity Exec Menu               ${NC}"
     echo -e "${CYAN}==================================================${NC}"
-    echo -e "1) Install Agent/IDE"
+    echo -e "1) Install Agent/IDE/CLI"
     echo -e "2) Sync conversation metadata"
     echo -e ""
     read -r -p "Select action [1]: " selection

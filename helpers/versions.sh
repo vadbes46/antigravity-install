@@ -61,8 +61,14 @@ AGENT_VERSIONS=(
     "2.37.0" "2.37.0-6712985268387840"
 )
 
+CLI_VERSIONS=(
+    "1.5.23" "1.5.23-4790387785728000"
+)
+
 HUB_RELEASES_API_URL="https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/releases"
 IDE_RELEASES_API_URL="https://antigravity-ide-auto-updater-974169037036.us-central1.run.app/releases"
+CLI_RELEASES_API_URL="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/releases"
+CLI_MANIFEST_BASE_URL="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
 DOWNLOAD_PAGE_URL="https://antigravity.google/download"
 
 upsert_version_pair() {
@@ -131,14 +137,14 @@ for item in items:
     if isinstance(item, dict):
         ver = str(item.get("version", "")).strip()
         exec_id = str(item.get("execution_id", "")).strip()
-        if re.fullmatch(r"2\.[0-9]+\.[0-9]+", ver) and re.fullmatch(r"[0-9]+", exec_id):
+        if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", ver) and re.fullmatch(r"[0-9]+", exec_id):
             print(f"{ver}-{exec_id}")'
         return 0
     fi
 
     tr -d '\r\n' | grep -Eo '\{[^{}]*\}' | while IFS= read -r obj; do
         local ver eid
-        ver="$(printf '%s\n' "$obj" | sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"(2\.[0-9]+\.[0-9]+)".*/\1/p')"
+        ver="$(printf '%s\n' "$obj" | sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p')"
         eid="$(printf '%s\n' "$obj" | sed -nE 's/.*"execution_id"[[:space:]]*:[[:space:]]*"([0-9]+)".*/\1/p')"
         if [ -n "$ver" ] && [ -n "$eid" ]; then
             printf '%s-%s\n' "$ver" "$eid"
@@ -296,14 +302,53 @@ refresh_ide_versions_from_remote() {
     sort_version_map "IDE_VERSIONS"
 }
 
-refresh_agent_versions_from_remote() {
-    local builds current_latest_build remote_latest_build current_short remote_short build short_agent_version
-    builds="$(fetch_all_agent_builds_from_bucket || true)"
+is_musl_libc() {
+    [ -f /lib/libc.musl-x86_64.so.1 ] || [ -f /lib/libc.musl-aarch64.so.1 ] || ldd /bin/ls 2>&1 | grep -q musl
+}
+
+fetch_all_cli_builds_from_api() {
+    local builds manifest_json arch manifest_arch manifest_libc manifest_url
+
+    if ! command -v curl >/dev/null 2>&1; then
+        return 1
+    fi
+
+    builds="$(fetch_builds_from_releases_api "$CLI_RELEASES_API_URL" || true)"
+    if [ -z "$builds" ]; then
+        arch="$(uname -m 2>/dev/null || echo "x86_64")"
+        case "$arch" in
+            x86_64|amd64) manifest_arch="amd64" ;;
+            arm64|aarch64|*arm*) manifest_arch="arm64" ;;
+            *) manifest_arch="amd64" ;;
+        esac
+        manifest_libc=""
+        if is_musl_libc; then
+            manifest_libc="_musl"
+        fi
+        manifest_url="${CLI_MANIFEST_BASE_URL}/linux_${manifest_arch}${manifest_libc}.json"
+        manifest_json="$(curl -fsSL --compressed --connect-timeout 5 --max-time 15 "$manifest_url" 2>/dev/null || true)"
+        if [ -n "$manifest_json" ]; then
+            builds="$(printf '%s' "$manifest_json" | grep -Eo 'antigravity-cli/[0-9]+\.[0-9]+\.[0-9]+-[0-9]+' | sed -E 's#antigravity-cli/##' | sort -Vu || true)"
+        fi
+    fi
+
+    if [ -n "$builds" ]; then
+        printf '%s\n' "$builds"
+    fi
+}
+
+refresh_versions_from_builds() {
+    local array_name="$1"
+    local label="$2"
+    local builds="$3"
+    local -n _refresh_versions_ref="$array_name"
+    local current_latest_build remote_latest_build current_short remote_short build
+
     if [ -z "$builds" ]; then
         return 0
     fi
 
-    current_latest_build="$(latest_build_from_map "${AGENT_VERSIONS[@]}")"
+    current_latest_build="$(latest_build_from_map "${_refresh_versions_ref[@]}")"
     remote_latest_build="$(printf '%s\n' "$builds" | tail -n 1)"
     current_short="${current_latest_build%%-*}"
     remote_short="${remote_latest_build%%-*}"
@@ -311,19 +356,30 @@ refresh_agent_versions_from_remote() {
     # 1. Identify and log warnings for newer versions
     if [ -n "$remote_latest_build" ]; then
         if version_gt "$remote_short" "$current_short" || { [ "$remote_short" = "$current_short" ] && [ "$remote_latest_build" != "$current_latest_build" ]; }; then
-            log_warn "Found newer Agent Manager version in repository: ${remote_latest_build}"
+            log_warn "Found newer ${label} version in repository: ${remote_latest_build}"
         fi
     fi
 
-    # 2. Update AGENT_VERSIONS array
+    # 2. Update target versions array
     while IFS= read -r build; do
         if [ -n "$build" ]; then
-            short_agent_version="${build%%-*}"
-            upsert_version_pair "AGENT_VERSIONS" "$short_agent_version" "$build"
+            upsert_version_pair "$array_name" "${build%%-*}" "$build"
         fi
     done < <(printf '%s\n' "$builds")
 
-    sort_version_map "AGENT_VERSIONS"
+    sort_version_map "$array_name"
+}
+
+refresh_agent_versions_from_remote() {
+    local builds
+    builds="$(fetch_all_agent_builds_from_bucket || true)"
+    refresh_versions_from_builds "AGENT_VERSIONS" "Agent Manager" "$builds"
+}
+
+refresh_cli_versions_from_remote() {
+    local builds
+    builds="$(fetch_all_cli_builds_from_api || true)"
+    refresh_versions_from_builds "CLI_VERSIONS" "CLI" "$builds"
 }
 
 latest_build_from_map() {
@@ -361,6 +417,31 @@ short_versions_list() {
     local out=""
 
     for ((i=0; i<${#versions[@]}; i+=2)); do
+        if [ -z "$out" ]; then
+            out="${versions[$i]}"
+        else
+            out="$out/${versions[$i]}"
+        fi
+    done
+
+    echo "$out"
+}
+
+recent_short_versions_list() {
+    local max_items="$1"
+    shift
+    local -a versions=("$@")
+    local total_pairs=$(( ${#versions[@]} / 2 ))
+    local start_idx=0
+    local i
+    local out=""
+
+    if [ "$total_pairs" -gt "$max_items" ]; then
+        start_idx=$(( (total_pairs - max_items) * 2 ))
+        out="..."
+    fi
+
+    for ((i=start_idx; i<${#versions[@]}; i+=2)); do
         if [ -z "$out" ]; then
             out="${versions[$i]}"
         else

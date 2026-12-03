@@ -1,6 +1,6 @@
 # Antigravity Installer & Toolkit
 
-A set of scripts for automated installation, updating, and synchronization of **Google Antigravity IDE** and **Antigravity Agent Manager** in Linux environments (Ubuntu, Debian, etc., `x86_64` and `arm64/aarch64` architectures).
+A set of scripts for automated installation, updating, and synchronization of **Google Antigravity IDE**, **Antigravity Agent Manager**, and **Antigravity CLI (`agy`)** in Linux environments (Ubuntu, Debian, etc., `x86_64` and `arm64/aarch64` architectures).
 
 ---
 
@@ -32,13 +32,13 @@ An interactive menu will appear:
 ==================================================
               Antigravity Exec Menu               
 ==================================================
-1) Install Agent/IDE
+1) Install Agent/IDE/CLI
 2) Sync conversation metadata
 
 Select action [1]:
 ```
 
-- **1) Install Agent/IDE** — install or update Antigravity IDE and Agent Manager.
+- **1) Install Agent/IDE/CLI** — install or update Antigravity IDE, Agent Manager, and CLI (`agy`).
 - **2) Sync conversation metadata** — synchronize conversation history between the IDE and Hub.
 
 ---
@@ -50,12 +50,12 @@ Select action [1]:
 The `helpers/install.sh` script performs a full deployment lifecycle:
 
 - **Automated Download & Extraction**:
-  - Downloads official Antigravity IDE and Agent Manager archives directly from Google Cloud Storage / EdgeDL.
+  - Downloads official Antigravity IDE, Agent Manager, and CLI archives directly from Google Cloud Storage / EdgeDL.
   - Saves archives to the local `download/` cache directory to avoid redundant downloads.
-  - Automatically detects your OS architecture (`linux-x64` or `linux-arm`).
+  - Automatically detects your OS architecture (`linux-x64` or `linux-arm`, plus musl/glibc for CLI).
 - **Interactive Build Configuration Selection**:
   1. **Standard Stable (Recommended)** — automatically resolves and downloads the latest stable releases.
-  2. **Custom Build Versions / Hashes** — allows specifying a short version (e.g. `2.5.5` for IDE or `2.8.1` for Agent) or a full build hash.
+  2. **Custom Build Versions / Hashes** — allows specifying a short version (e.g. `2.5.5` for IDE, `2.8.1` for Agent, or `1.5.23` for CLI) or a full build hash.
   3. **Direct Download URLs** — option to provide direct URLs to custom archives.
 - **Safe Process Cleanup**:
   - Gracefully terminates running Antigravity and Cockpit Tools processes (`SIGTERM` -> `SIGKILL`) before installation, avoiding file-locking conflicts without affecting parent sessions.
@@ -96,7 +96,7 @@ The installer provides comprehensive system integration:
 
 | Component | Location | Description |
 | :--- | :--- | :--- |
-| **Binary Symlinks** | `/usr/bin/antigravity`, `/usr/bin/antigravity-ide` | Global terminal command access |
+| **Binary Symlinks** | `/usr/bin/antigravity`, `/usr/bin/antigravity-ide`, `/usr/bin/agy` | Global terminal command access (`agy` links to `~/.local/bin/agy`) |
 | **Desktop Entries** | `/usr/share/applications/*.desktop` | GNOME/KDE/XFCE application menu integration and URL handler registration |
 | **Icons** | `/usr/share/icons/hicolor/` | PNG (256x256) and vector SVG icons |
 | **Bash Completion** | `/usr/share/bash-completion/completions/antigravity-ide` | Command-line auto-completion for bash |
@@ -111,10 +111,13 @@ You can customize script behavior using environment variables during execution:
 
 ```bash
 # Install only Antigravity IDE
-INSTALL_IDE=true INSTALL_AGENT=false ./exec.sh
+INSTALL_IDE=true INSTALL_AGENT=false INSTALL_CLI=false ./exec.sh
 
 # Install only Antigravity Agent Manager
-INSTALL_IDE=false INSTALL_AGENT=true ./exec.sh
+INSTALL_IDE=false INSTALL_AGENT=true INSTALL_CLI=false ./exec.sh
+
+# Install only Antigravity CLI
+INSTALL_IDE=false INSTALL_AGENT=false INSTALL_CLI=true ./exec.sh
 
 # Create zip backups of user configs before installation
 BACKUP_DATA=true ./exec.sh
@@ -130,6 +133,8 @@ WARMUP_AUTO_CLOSE=true ./exec.sh
 | :--- | :--- | :--- |
 | `INSTALL_IDE` | `true` (prompted interactively) | When `true`, installs/updates Antigravity IDE. |
 | `INSTALL_AGENT` | `true` (prompted interactively) | When `true`, installs/updates Antigravity Agent Manager. |
+| `INSTALL_CLI` | `true` (prompted interactively) | When `true`, installs/updates Antigravity CLI (`agy`). |
+| `CLI_BIN_DIR` | `$HOME/.local/bin` | Target directory where the Antigravity CLI binary (`agy`) is installed. |
 | `BACKUP_DATA` | `false` (prompted interactively if configs exist) | When `true`, archives `~/.config/Antigravity*` and `~/.gemini` directories into the `backup/` folder. |
 | `CLEAN_ALL` | `false` (prompted interactively if configs exist) | When `true`, completely cleans/removes existing user data (`~/.config/Antigravity*` and `~/.gemini`). |
 | `WARMUP_AUTO_CLOSE` | `false` | When `true`, forcefully terminates applications launched during the warmup initialization phase. |
@@ -146,11 +151,11 @@ WARMUP_AUTO_CLOSE=true ./exec.sh
 ├── backup/                   # Directory for backup zip archives
 ├── helpers/
 │   ├── common.sh             # Color logging, sudo session keep-alive
-│   ├── install.sh            # IDE and Agent Manager installer script
+│   ├── install.sh            # IDE, Agent Manager, and CLI installer script
 │   ├── process.sh            # Process discovery and termination logic
 │   ├── sync.py               # Low-level Protobuf / SQLite synchronization
 │   ├── sync.sh               # Runner wrapper for sync.py
-│   └── versions.sh           # Version mapping and Google Storage resolver
+│   └── versions.sh           # Version mapping and auto-updater release resolver
 └── usr/                      # System file templates
     └── share/
         ├── applications/     # .desktop files
@@ -172,3 +177,4 @@ WARMUP_AUTO_CLOSE=true ./exec.sh
 3. **Launching Installed Applications**:
    - IDE: `antigravity-ide` (or via your desktop application menu)
    - Agent Manager: `antigravity` (or via your desktop application menu)
+   - CLI: `agy`
