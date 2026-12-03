@@ -58,6 +58,7 @@ AGENT_VERSIONS=(
     "2.35.0" "2.35.0-6394266482769920"
     "2.35.2" "2.35.2-4585983447007232"
     "2.36.0" "2.36.0-5596661662220288"
+    "2.37.0" "2.37.0-6712985268387840"
 )
 
 HUB_RELEASES_API_URL="https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/releases"
