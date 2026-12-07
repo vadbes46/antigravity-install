@@ -13,6 +13,7 @@ IDE_VERSIONS=(
     "2.7.0"  "2.7.0-4507555968450560"
     "2.8.0"  "2.8.0-6733682917113856"
     "2.9.0"  "2.9.0-4671306730438656"
+    "2.10.0"  "2.10.0-5643617398816768"
 )
 
 AGENT_VERSIONS=(
@@ -59,17 +60,21 @@ AGENT_VERSIONS=(
     "2.35.2" "2.35.2-4585983447007232"
     "2.36.0" "2.36.0-5596661662220288"
     "2.37.0" "2.37.0-6712985268387840"
+    "2.38.0" "2.38.0-4725664708952064"
 )
 
 CLI_VERSIONS=(
     "1.5.23" "1.5.23-4790387785728000"
+    "1.5.25" "1.5.25-4542227695927296"
 )
 
 HUB_RELEASES_API_URL="https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/releases"
 IDE_RELEASES_API_URL="https://antigravity-ide-auto-updater-974169037036.us-central1.run.app/releases"
 CLI_RELEASES_API_URL="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/releases"
 CLI_MANIFEST_BASE_URL="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
-DOWNLOAD_PAGE_URL="https://antigravity.google/download"
+DOWNLOAD_PAGE_URL="https://antigravity.google/download/"
+_CACHED_DOWNLOAD_PAGE_URL=""
+_CACHED_DOWNLOAD_PAGE_HTML=""
 
 upsert_version_pair() {
     local array_name="$1"
@@ -152,6 +157,31 @@ for item in items:
     done || true
 }
 
+merge_build_lists() {
+    local list_a="${1:-}"
+    local list_b="${2:-}"
+
+    {
+        [ -n "$list_a" ] && printf '%s\n' "$list_a"
+        [ -n "$list_b" ] && printf '%s\n' "$list_b"
+    } | sort -Vu || true
+}
+
+fetch_download_page_html() {
+    if ! command -v curl >/dev/null 2>&1; then
+        return 1
+    fi
+
+    if [ "$_CACHED_DOWNLOAD_PAGE_URL" != "$DOWNLOAD_PAGE_URL" ] || [ -z "$_CACHED_DOWNLOAD_PAGE_HTML" ]; then
+        _CACHED_DOWNLOAD_PAGE_URL="$DOWNLOAD_PAGE_URL"
+        _CACHED_DOWNLOAD_PAGE_HTML="$(curl -fsSL --compressed --connect-timeout 8 --max-time 20 "$DOWNLOAD_PAGE_URL" 2>/dev/null || true)"
+    fi
+
+    if [ -n "$_CACHED_DOWNLOAD_PAGE_HTML" ]; then
+        printf '%s' "$_CACHED_DOWNLOAD_PAGE_HTML"
+    fi
+}
+
 fetch_builds_from_releases_api() {
     local api_url="$1"
     local payload
@@ -160,7 +190,7 @@ fetch_builds_from_releases_api() {
         return 1
     fi
 
-    payload="$(curl -fsSL --compressed --connect-timeout 5 --max-time 15 "$api_url" 2>/dev/null || true)"
+    payload="$(curl -fsSL --compressed --connect-timeout 8 --max-time 20 "$api_url" 2>/dev/null || true)"
     if [ -z "$payload" ]; then
         return 0
     fi
@@ -168,24 +198,31 @@ fetch_builds_from_releases_api() {
     printf '%s' "$payload" | parse_releases_json | sort -Vu
 }
 
-fetch_all_agent_builds_from_bucket() {
-    local builds page_html
+fetch_merged_builds_with_download_page() {
+    local api_url="$1"
+    local page_regex="$2"
+    local strip_prefix="$3"
+    local api_builds page_html page_builds merged_builds
 
     if ! command -v curl >/dev/null 2>&1; then
         return 1
     fi
 
-    builds="$(fetch_builds_from_releases_api "$HUB_RELEASES_API_URL" || true)"
-    if [ -z "$builds" ]; then
-        page_html="$(curl -fsSL --compressed --connect-timeout 5 --max-time 15 "$DOWNLOAD_PAGE_URL" 2>/dev/null || true)"
-        if [ -n "$page_html" ]; then
-            builds="$(printf '%s' "$page_html" | grep -Eo 'antigravity-hub/2\.[0-9]+\.[0-9]+-[0-9]+' | sed -E 's#antigravity-hub/##' | sort -Vu || true)"
-        fi
+    api_builds="$(fetch_builds_from_releases_api "$api_url" || true)"
+    page_html="$(fetch_download_page_html || true)"
+    page_builds=""
+    if [ -n "$page_html" ]; then
+        page_builds="$(printf '%s' "$page_html" | grep -Eo "$page_regex" | sed -E "s#^.*${strip_prefix}##" || true)"
     fi
 
-    if [ -n "$builds" ]; then
-        printf '%s\n' "$builds"
+    merged_builds="$(merge_build_lists "$api_builds" "$page_builds")"
+    if [ -n "$merged_builds" ]; then
+        printf '%s\n' "$merged_builds"
     fi
+}
+
+fetch_all_agent_builds_from_bucket() {
+    fetch_merged_builds_with_download_page "$HUB_RELEASES_API_URL" 'antigravity-hub/[0-9]+\.[0-9]+\.[0-9]+-[0-9]+' 'antigravity-hub/'
 }
 
 fetch_latest_agent_build_from_bucket() {
@@ -199,7 +236,7 @@ ide_build_exists_for_any_arch() {
 
     for arch in linux-x64 linux-arm; do
         ide_url="https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/${ide_build}/${arch}/Antigravity%20IDE.tar.gz"
-        if curl -fsSLI --connect-timeout 5 --max-time 10 "$ide_url" >/dev/null 2>&1; then
+        if curl -fsSLI --connect-timeout 8 --max-time 15 "$ide_url" >/dev/null 2>&1; then
             return 0
         fi
     done
@@ -208,23 +245,7 @@ ide_build_exists_for_any_arch() {
 }
 
 fetch_all_ide_builds_from_api() {
-    local builds page_html
-
-    if ! command -v curl >/dev/null 2>&1; then
-        return 1
-    fi
-
-    builds="$(fetch_builds_from_releases_api "$IDE_RELEASES_API_URL" || true)"
-    if [ -z "$builds" ]; then
-        page_html="$(curl -fsSL --compressed --connect-timeout 5 --max-time 15 "$DOWNLOAD_PAGE_URL" 2>/dev/null || true)"
-        if [ -n "$page_html" ]; then
-            builds="$(printf '%s' "$page_html" | grep -Eo 'edgedl/release2/j0qc3/antigravity/stable/2\.[0-9]+\.[0-9]+-[0-9]+' | sed -E 's#^.*/stable/##' | sort -Vu || true)"
-        fi
-    fi
-
-    if [ -n "$builds" ]; then
-        printf '%s\n' "$builds"
-    fi
+    fetch_merged_builds_with_download_page "$IDE_RELEASES_API_URL" 'edgedl/release2/j0qc3/antigravity/stable/[0-9]+\.[0-9]+\.[0-9]+-[0-9]+' 'stable/'
 }
 
 fetch_candidate_ide_builds() {
@@ -260,6 +281,9 @@ refresh_ide_versions_from_remote() {
     local current_latest_build latest_verified_ide_build short_ide_version candidate_build api_builds build i found_in_local
     current_latest_build="$(latest_build_from_map "${IDE_VERSIONS[@]}")"
     api_builds="$(fetch_all_ide_builds_from_api || true)"
+    if [ -z "$api_builds" ]; then
+        log_warn "Failed to fetch remote IDE versions; using local version list."
+    fi
     latest_verified_ide_build=""
 
     while IFS= read -r candidate_build; do
@@ -307,33 +331,33 @@ is_musl_libc() {
 }
 
 fetch_all_cli_builds_from_api() {
-    local builds manifest_json arch manifest_arch manifest_libc manifest_url
+    local api_builds manifest_builds manifest_json arch manifest_arch manifest_libc manifest_url merged_builds
 
     if ! command -v curl >/dev/null 2>&1; then
         return 1
     fi
 
-    builds="$(fetch_builds_from_releases_api "$CLI_RELEASES_API_URL" || true)"
-    if [ -z "$builds" ]; then
-        arch="$(uname -m 2>/dev/null || echo "x86_64")"
-        case "$arch" in
-            x86_64|amd64) manifest_arch="amd64" ;;
-            arm64|aarch64|*arm*) manifest_arch="arm64" ;;
-            *) manifest_arch="amd64" ;;
-        esac
-        manifest_libc=""
-        if is_musl_libc; then
-            manifest_libc="_musl"
-        fi
-        manifest_url="${CLI_MANIFEST_BASE_URL}/linux_${manifest_arch}${manifest_libc}.json"
-        manifest_json="$(curl -fsSL --compressed --connect-timeout 5 --max-time 15 "$manifest_url" 2>/dev/null || true)"
-        if [ -n "$manifest_json" ]; then
-            builds="$(printf '%s' "$manifest_json" | grep -Eo 'antigravity-cli/[0-9]+\.[0-9]+\.[0-9]+-[0-9]+' | sed -E 's#antigravity-cli/##' | sort -Vu || true)"
-        fi
+    api_builds="$(fetch_builds_from_releases_api "$CLI_RELEASES_API_URL" || true)"
+    arch="$(uname -m 2>/dev/null || echo "x86_64")"
+    case "$arch" in
+        x86_64|amd64) manifest_arch="amd64" ;;
+        arm64|aarch64|*arm*) manifest_arch="arm64" ;;
+        *) manifest_arch="amd64" ;;
+    esac
+    manifest_libc=""
+    if is_musl_libc; then
+        manifest_libc="_musl"
+    fi
+    manifest_url="${CLI_MANIFEST_BASE_URL}/linux_${manifest_arch}${manifest_libc}.json"
+    manifest_json="$(curl -fsSL --compressed --connect-timeout 8 --max-time 20 "$manifest_url" 2>/dev/null || true)"
+    manifest_builds=""
+    if [ -n "$manifest_json" ]; then
+        manifest_builds="$(printf '%s' "$manifest_json" | grep -Eo 'antigravity-cli/[0-9]+\.[0-9]+\.[0-9]+-[0-9]+' | sed -E 's#antigravity-cli/##' || true)"
     fi
 
-    if [ -n "$builds" ]; then
-        printf '%s\n' "$builds"
+    merged_builds="$(merge_build_lists "$api_builds" "$manifest_builds")"
+    if [ -n "$merged_builds" ]; then
+        printf '%s\n' "$merged_builds"
     fi
 }
 
@@ -345,6 +369,7 @@ refresh_versions_from_builds() {
     local current_latest_build remote_latest_build current_short remote_short build
 
     if [ -z "$builds" ]; then
+        log_warn "Failed to fetch remote ${label} versions; using local version list."
         return 0
     fi
 
