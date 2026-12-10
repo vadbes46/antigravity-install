@@ -85,8 +85,8 @@ The `helpers/sync.py` script (invoked via menu option 2) resolves conversation h
 ### 3. Version Management (Version Resolver)
 
 The `helpers/versions.sh` script:
-- Maintains a built-in mapping table between version numbers and build hashes.
-- Queries the official Antigravity auto-updater `/releases` endpoints (with `https://antigravity.google/download` fallback) to discover new releases in real time.
+- Maintains flat short-version lists (`IDE_VERSIONS`, `AGENT_VERSIONS`, `CLI_VERSIONS`) without hardcoded build hashes.
+- Resolves build hashes (`<version>-<execution_id>`) dynamically from the official Antigravity auto-updater `/releases` endpoints, `https://antigravity.google/download/`, CLI manifests, and the local `download/` cache.
 
 ---
 
@@ -155,7 +155,7 @@ WARMUP_AUTO_CLOSE=true ./exec.sh
 │   ├── process.sh            # Process discovery and termination logic
 │   ├── sync.py               # Low-level Protobuf / SQLite synchronization
 │   ├── sync.sh               # Runner wrapper for sync.py
-│   └── versions.sh           # Version mapping and auto-updater release resolver
+│   └── versions.sh           # Short version lists and dynamic build-hash / release resolver
 └── usr/                      # System file templates
     └── share/
         ├── applications/     # .desktop files

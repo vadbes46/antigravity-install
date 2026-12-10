@@ -22,12 +22,12 @@ BACKUP_DATA="${BACKUP_DATA:-}"
 CLEAN_ALL="${CLEAN_ALL:-}"
 WARMUP_AUTO_CLOSE="${WARMUP_AUTO_CLOSE:-false}"
 
-IDE_VERSION=""
-AGENT_VERSION=""
-CLI_VERSION=""
-IDE_URL=""
-AGENT_URL=""
-CLI_URL=""
+IDE_VERSION="${IDE_VERSION:-}"
+AGENT_VERSION="${AGENT_VERSION:-}"
+CLI_VERSION="${CLI_VERSION:-}"
+IDE_URL="${IDE_URL:-}"
+AGENT_URL="${AGENT_URL:-}"
+CLI_URL="${CLI_URL:-}"
 
 . "$SCRIPT_DIR/helpers/common.sh"
 . "$SCRIPT_DIR/helpers/versions.sh"
@@ -44,6 +44,29 @@ join_with_comma() {
         fi
     done
     printf '%s' "$out"
+}
+
+require_resolved_build() {
+    local label="$1"
+    local version="$2"
+    local custom_url="$3"
+    local archive_prefix="$4"
+
+    if [ -n "$custom_url" ]; then
+        return 0
+    fi
+
+    if [ -z "$version" ]; then
+        log_error "Could not determine a downloadable build for ${label} (remote releases unavailable and no cached archive in ${DOWNLOAD_DIR})."
+        exit 1
+    fi
+
+    if is_full_build_version "$version" || [ -f "${DOWNLOAD_DIR}/${archive_prefix}${version}.tar.gz" ]; then
+        return 0
+    fi
+
+    log_error "Could not resolve build hash for ${label} version '${version}' (not found in remote releases or ${DOWNLOAD_DIR}). Specify a full build version (${version}-<execution_id>) or direct URL."
+    exit 1
 }
 
 download_file_with_progress() {
@@ -112,9 +135,9 @@ fi
 [ "$INSTALL_CLI" = "true" ] && refresh_cli_versions_from_remote
 
 # Default versions are the latest build values from the version maps above.
-DEFAULT_IDE_VERSION="$(latest_build_from_map "${IDE_VERSIONS[@]}")"
-DEFAULT_AGENT_VERSION="$(latest_build_from_map "${AGENT_VERSIONS[@]}")"
-DEFAULT_CLI_VERSION="$(latest_build_from_map "${CLI_VERSIONS[@]}")"
+DEFAULT_IDE_VERSION="$(latest_build_from_map "IDE_BUILDS")"
+DEFAULT_AGENT_VERSION="$(latest_build_from_map "AGENT_BUILDS")"
+DEFAULT_CLI_VERSION="$(latest_build_from_map "CLI_BUILDS")"
 IDE_SHORT_VERSION_LIST="$(short_versions_list "${IDE_VERSIONS[@]}")"
 AGENT_SHORT_VERSION_LIST="$(short_versions_list "${AGENT_VERSIONS[@]}")"
 CLI_SHORT_VERSION_LIST="$(recent_short_versions_list 12 "${CLI_VERSIONS[@]}")"
@@ -128,9 +151,9 @@ if [ -t 0 ] && [ -z "$IDE_VERSION" ] && [ -z "$AGENT_VERSION" ] && [ -z "$CLI_VE
     echo -e "${CYAN}      Antigravity Installation Configuration      ${NC}"
     echo -e "${CYAN}==================================================${NC}"
     label_parts=()
-    [ "$INSTALL_IDE" = "true" ] && label_parts+=("IDE: ${DEFAULT_IDE_SHORT_VERSION}")
-    [ "$INSTALL_AGENT" = "true" ] && label_parts+=("Agent: ${DEFAULT_AGENT_SHORT_VERSION}")
-    [ "$INSTALL_CLI" = "true" ] && label_parts+=("CLI: ${DEFAULT_CLI_SHORT_VERSION}")
+    [ "$INSTALL_IDE" = "true" ] && label_parts+=("IDE: ${DEFAULT_IDE_SHORT_VERSION:-unavailable}")
+    [ "$INSTALL_AGENT" = "true" ] && label_parts+=("Agent: ${DEFAULT_AGENT_SHORT_VERSION:-unavailable}")
+    [ "$INSTALL_CLI" = "true" ] && label_parts+=("CLI: ${DEFAULT_CLI_SHORT_VERSION:-unavailable}")
     joined_label="$(join_with_comma "${label_parts[@]}")"
 
     echo -e "1) Standard Stable ($joined_label) [Recommended]"
@@ -195,9 +218,19 @@ CLEAN_ALL="${CLEAN_ALL:-false}"
 IDE_VERSION="${IDE_VERSION:-$DEFAULT_IDE_VERSION}"
 AGENT_VERSION="${AGENT_VERSION:-$DEFAULT_AGENT_VERSION}"
 CLI_VERSION="${CLI_VERSION:-$DEFAULT_CLI_VERSION}"
-IDE_VERSION="$(resolve_version_from_map "$IDE_VERSION" "${IDE_VERSIONS[@]}")"
-AGENT_VERSION="$(resolve_version_from_map "$AGENT_VERSION" "${AGENT_VERSIONS[@]}")"
-CLI_VERSION="$(resolve_version_from_map "$CLI_VERSION" "${CLI_VERSIONS[@]}")"
+IDE_VERSION="$(resolve_version_from_map "$IDE_VERSION" "IDE_BUILDS")"
+AGENT_VERSION="$(resolve_version_from_map "$AGENT_VERSION" "AGENT_BUILDS")"
+CLI_VERSION="$(resolve_version_from_map "$CLI_VERSION" "CLI_BUILDS")"
+
+if [ "$INSTALL_IDE" = "true" ]; then
+    require_resolved_build "Antigravity IDE" "$IDE_VERSION" "$IDE_URL" "Antigravity_IDE_"
+fi
+if [ "$INSTALL_AGENT" = "true" ]; then
+    require_resolved_build "Antigravity Agent Manager" "$AGENT_VERSION" "$AGENT_URL" "Antigravity_"
+fi
+if [ "$INSTALL_CLI" = "true" ]; then
+    require_resolved_build "Antigravity CLI" "$CLI_VERSION" "$CLI_URL" "Antigravity_CLI_"
+fi
 
 selected_names=()
 [ "$INSTALL_IDE" = "true" ] && selected_names+=("Antigravity IDE")
