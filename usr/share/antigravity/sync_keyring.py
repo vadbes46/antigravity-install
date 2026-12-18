@@ -370,6 +370,22 @@ def _run_diagnostics(cockpit_dir, unified_data, legacy_data, cockpit_email):
     print(f"Keyring 'antigravity'        : {legacy_email or ('present (no email)' if legacy_data else '(absent)')}")
     print(f"Keyring 'antigravity-unified': {unified_email or ('present (no email)' if unified_data else '(absent)')}")
 
+    # Check Cockpit Tools configured launch paths (App 2.42+ requires direct ELF binary path for PID matching).
+    cockpit_cfg = _read_json_file(os.path.join(cockpit_dir, "config.json"))
+    if cockpit_cfg is not None:
+        cfg_app = str(cockpit_cfg.get("antigravity_legacy_app_path") or "").strip()
+        cfg_ide = str(cockpit_cfg.get("antigravity_app_path") or "").strip()
+        print(f"Cockpit App launch path      : {cfg_app or '(auto-detect)'}")
+        print(f"Cockpit IDE launch path      : {cfg_ide or '(auto-detect)'}")
+        app_bin = "/usr/share/antigravity/antigravity-app"
+        if os.path.isfile(app_bin) and cfg_app != app_bin:
+            print(
+                f"[WARNING] Antigravity App 2.42+ is installed at {app_bin}, "
+                f"but Cockpit Tools antigravity_legacy_app_path is {cfg_app or '(empty)'}. "
+                "Cockpit Tools will not detect or restart a running App until this is set to "
+                f"{app_bin} (run './exec.sh 3')."
+            )
+
     # Check active OAuth access_token scopes via Google tokeninfo (non-fatal).
     active_data = unified_data or legacy_data
     access_token = ((active_data or {}).get("token") or {}).get("access_token")

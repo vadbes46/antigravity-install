@@ -121,7 +121,7 @@ To make account switching in Cockpit Tools work seamlessly without manual comman
 What `./exec.sh 3` (`helpers/fix_cockpit.sh`) sets up:
 1. Installs `libsecret-tools` (`secret-tool`) if missing.
 2. Deploys `/usr/share/antigravity/sync_keyring.py`, updates the `antigravity-app` launcher/symlinks, and adds the keyring sync hook to `/usr/share/antigravity-ide/bin/antigravity-ide`.
-3. Updates `~/.antigravity_cockpit/config.json` (WebSocket port `19528` and valid executable paths).
+3. Updates `~/.antigravity_cockpit/config.json` (WebSocket port `19528`, IDE launch path, and `antigravity_legacy_app_path` -> `/usr/share/antigravity/antigravity-app` so Cockpit Tools `1.6.x` accurately detects, closes, and restarts running **Antigravity App 2.42+** processes) and reloads Cockpit Tools if it is currently running.
 4. Enables a `systemd --user` path watcher (`antigravity-keyring-sync.path` -> `antigravity-keyring-sync.service`) monitoring `~/.gemini/jetski-standalone-oauth-token` and `~/.antigravity_cockpit/current_account.json`:
    - Every time you click **Play** in Cockpit Tools (for **Antigravity App**, **Antigravity IDE**, or **CLI**, whether *Switch only* or *Switch and launch*), the watcher immediately mirrors the token into `username="antigravity-unified"` (preserving `writer_id`, setting `id_token_email` / `id_token`), updates `~/.config/Antigravity/app_storage.json`, clears stale `credential-user-scope`, and restarts stale background `agy --hub` processes when the account changes.
 5. Runs an immediate sync and diagnostic check (verifying active keyring slots, the OAuth `aicode` scope, and checking for broken Cockpit account records that cause `PROXY_ACCOUNT_UNSUPPORTED`).
@@ -129,6 +129,8 @@ What `./exec.sh 3` (`helpers/fix_cockpit.sh`) sets up:
 #### Switching accounts after setup
 
 1. Open **Cockpit Tools** -> **Antigravity** -> click **Play** on the target account.
+   - Select the **Antigravity** tab to switch & restart **Antigravity App** (Cockpit Tools automatically restarts any running **Antigravity IDE** as well).
+   - Select the **Antigravity IDE** tab if you only want to restart **Antigravity IDE** (Cockpit Tools does not restart an already-open App from the IDE tab).
 2. That's it — the background watcher updates `antigravity-unified` automatically in real time (and both `antigravity-app` and `antigravity-ide` wrappers also sync on launch).
 
 > **Note:** If a specific account still prompts to sign in via Google after switching, its saved token in Cockpit Tools likely lacks the `https://www.googleapis.com/auth/aicode` scope (common for accounts imported from old refresh tokens). Delete that account card in Cockpit Tools and re-add it via **OAuth** (browser login).

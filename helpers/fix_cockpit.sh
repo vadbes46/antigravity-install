@@ -100,10 +100,28 @@ if os.path.isfile(ide_bin):
     if not cur_ide or not os.path.exists(cur_ide):
         data["antigravity_app_path"] = ide_bin
 
-app_wrapper = "/usr/bin/antigravity"
+# Cockpit Tools 1.6.x on Linux matches running Antigravity App processes against the
+# canonicalized executable path (/proc/<pid>/exe == /usr/share/antigravity/antigravity-app)
+# and only applies install-root fallback for "antigravity-ide". Leaving this empty (auto-detecting
+# /usr/bin/antigravity -> bin/antigravity-app) or pointing to a wrapper symlink breaks PID detection
+# so Cockpit fails to close and restart Antigravity App 2.42+ on switch.
+app_bin = "/usr/share/antigravity/antigravity-app"
+legacy_bin = "/usr/share/antigravity/antigravity"
 cur_legacy = str(data.get("antigravity_legacy_app_path") or "").strip()
-if cur_legacy and not os.path.exists(cur_legacy) and os.path.exists(app_wrapper):
-    data["antigravity_legacy_app_path"] = app_wrapper
+if os.path.isfile(app_bin):
+    stale_app_paths = {
+        "",
+        "/usr/bin/antigravity",
+        "/usr/bin/antigravity-app",
+        "/usr/share/antigravity/bin/antigravity-app",
+        "/usr/share/antigravity/antigravity",
+        "/opt/antigravity/antigravity",
+    }
+    if cur_legacy in stale_app_paths or not os.path.exists(cur_legacy):
+        data["antigravity_legacy_app_path"] = app_bin
+elif os.path.isfile(legacy_bin):
+    if not cur_legacy or not os.path.exists(cur_legacy):
+        data["antigravity_legacy_app_path"] = legacy_bin
 
 fd, tmp_path = tempfile.mkstemp(prefix=".config_", dir=os.path.dirname(path))
 with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -231,7 +249,30 @@ run_fix_cockpit() {
         sudo ln -sf "/usr/share/antigravity-ide/bin/antigravity-ide" "/usr/bin/antigravity-ide"
     fi
 
-    # 5. Update Cockpit Tools config.json
+    # 5. Update Cockpit Tools config.json (restart running Cockpit Tools so its in-memory config reloads)
+    local cockpit_was_running="false"
+    local cockpit_still_running="false"
+    local cockpit_pids=""
+    if command -v pgrep >/dev/null 2>&1; then
+        cockpit_pids="$(pgrep -u "$(id -u)" -x cockpit-tools 2>/dev/null || true)"
+    fi
+    if [ -n "$cockpit_pids" ]; then
+        cockpit_was_running="true"
+        log_info "Stopping running Cockpit Tools so updated config.json is loaded cleanly..."
+        kill -TERM $cockpit_pids 2>/dev/null || true
+        cockpit_still_running="true"
+        for _ in $(seq 1 50); do
+            if ! pgrep -u "$(id -u)" -x cockpit-tools >/dev/null 2>&1; then
+                cockpit_still_running="false"
+                break
+            fi
+            sleep 0.1
+        done
+        if [ "$cockpit_still_running" = "true" ]; then
+            log_warn "Cockpit Tools did not exit within 5s; please restart Cockpit Tools manually after this script finishes."
+        fi
+    fi
+
     configure_cockpit_tools_config
 
     # 6. Enable automatic systemd --user watcher so every Play click in Cockpit syncs immediately
@@ -241,10 +282,25 @@ run_fix_cockpit() {
     log_info "Running immediate keyring sync and diagnostics..."
     python3 -B "/usr/share/antigravity/sync_keyring.py" --on-switch --diagnose || true
 
+    if [ "$cockpit_was_running" = "true" ] && [ "$cockpit_still_running" = "false" ] && command -v cockpit-tools >/dev/null 2>&1; then
+        if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+            log_info "Relaunching Cockpit Tools with updated configuration..."
+            if command -v setsid >/dev/null 2>&1; then
+                setsid -f cockpit-tools >/dev/null 2>&1 </dev/null || true
+            else
+                nohup cockpit-tools >/dev/null 2>&1 </dev/null &
+            fi
+        else
+            log_info "Cockpit Tools was stopped to apply config.json; start it again from your desktop session."
+        fi
+    fi
+
     echo ""
     log_success "Cockpit Tools switching fix applied!"
     echo -e "${GREEN}How to switch accounts now:${NC}"
-    echo -e "• Just click ${CYAN}Play${NC} in ${CYAN}Cockpit Tools${NC} (Antigravity App, Antigravity IDE, or CLI)."
+    echo -e "• In ${CYAN}Cockpit Tools${NC}, click ${CYAN}Play${NC} on the target account:"
+    echo -e "  - Choose the ${CYAN}Antigravity${NC} tab to switch & restart ${CYAN}Antigravity App${NC} (and any running ${CYAN}Antigravity IDE${NC} together)."
+    echo -e "  - Choose the ${CYAN}Antigravity IDE${NC} tab to restart only ${CYAN}Antigravity IDE${NC} (Cockpit does not restart an open App from the IDE tab)."
     echo -e "• The background watcher (${YELLOW}antigravity-keyring-sync.path${NC}) mirrors the token to ${YELLOW}antigravity-unified${NC} automatically."
     echo -e "• If an account still asks to sign in via Google, re-add that account in Cockpit Tools via ${YELLOW}OAuth${NC} (browser login) so the token includes the ${YELLOW}aicode${NC} scope."
 }
