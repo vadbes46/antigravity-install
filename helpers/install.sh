@@ -33,6 +33,7 @@ CLI_URL="${CLI_URL:-}"
 . "$SCRIPT_DIR/helpers/common.sh"
 . "$SCRIPT_DIR/helpers/versions.sh"
 . "$SCRIPT_DIR/helpers/process.sh"
+. "$SCRIPT_DIR/helpers/fix_cockpit.sh"
 
 join_with_comma() {
     local out=""
@@ -389,6 +390,7 @@ if [ "$INSTALL_IDE" = "true" ]; then
     if [ -f "$IDE_ARCHIVE" ]; then
         log_info "Extracting Antigravity IDE archive..."
         sudo tar --no-same-owner --owner=0 --group=0 -xzf "$IDE_ARCHIVE" -C "$INSTALL_DIR_IDE" --strip-components=1
+        install_ide_keyring_hook
     fi
     if [ -n "$IDE_CLEANUP_ARCHIVE" ]; then
         rm -f "$IDE_CLEANUP_ARCHIVE"
@@ -556,25 +558,10 @@ if [ "$INSTALL_IDE" = "true" ]; then
     sudo update-mime-database /usr/share/mime || true
 fi
 
-# 13. Configure Cockpit Tools Integration
-if [ "$INSTALL_IDE" = "true" ] && command -v cockpit-tools >/dev/null 2>&1; then
-    log_info "Configuring Cockpit Tools integration..."
-    if command -v python3 >/dev/null 2>&1; then
-        python3 -c 'import sys, textwrap; exec(textwrap.dedent("""
-            import json, os
-            path = os.path.expanduser("~/.antigravity_cockpit/config.json")
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            try:
-                with open(path) as f: data = json.load(f)
-            except Exception:
-                data = {}
-            data.update({"ws_enabled": True, "ws_port": 19528, "antigravity_app_path": "/usr/share/antigravity-ide/antigravity-ide"})
-            with open(path, "w") as f: json.dump(data, f, indent=2)
-        """))'
-    else
-        log_warn "python3 not found. Skipping Cockpit Tools auto-configuration."
-    fi
-fi
+# 13. Configure Cockpit Tools Integration & Automatic Unified Keyring Sync
+deploy_sync_keyring_script "$SCRIPT_DIR"
+configure_cockpit_tools_config
+install_systemd_keyring_watcher
 
 # 14. Initialize runtime data directories (first-run warmup)
 if [ "$WARMUP" = "true" ] && { [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_APP" = "true" ]; }; then

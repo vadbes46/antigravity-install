@@ -35,12 +35,14 @@ An interactive menu will appear:
 ==================================================
 1) Install App/IDE/CLI
 2) Sync conversation metadata
+3) Fix Cockpit Tools switching (auto keyring sync)
 
 Select action [1]:
 ```
 
 - **1) Install App/IDE/CLI** — install or update Antigravity IDE, Antigravity App, and CLI (`agy`).
 - **2) Sync conversation metadata** — synchronize conversation history between the IDE and App.
+- **3) Fix Cockpit Tools switching** — one-time setup (`./exec.sh 3`) that installs `libsecret-tools`, updates launchers and `sync_keyring.py`, configures Cockpit Tools, and enables a `systemd --user` background watcher so every **Play** switch in Cockpit Tools automatically syncs `antigravity-unified` in real time.
 
 ---
 
@@ -108,37 +110,28 @@ The installer provides comprehensive system integration:
 
 ### 5. Account Switching (Cockpit Tools & Keyring Sync)
 
-Starting with **Antigravity 2.41+**, Antigravity App (`antigravity-app` / `language_server`) and `agy` CLI read OAuth credentials from the GNOME Keyring entry `service="gemini", username="antigravity-unified"`, while **Cockpit Tools (1.6.x)** writes the switched token to the legacy `username="antigravity"` keyring entry (and encrypts `~/.antigravity_cockpit/accounts/*.json`).
+Starting with **Antigravity 2.41+** / **IDE 2.6+** (`agy` hub), clients read OAuth credentials from the GNOME Keyring entry `service="gemini", username="antigravity-unified"`, while **Cockpit Tools (1.6.x)** on Linux writes the switched token only to the legacy `username="antigravity"` slot and `~/.gemini/jetski-standalone-oauth-token`.
 
-To bridge this, `/usr/bin/antigravity-app` (and its `/usr/bin/antigravity` alias used by Cockpit Tools) automatically runs `/usr/share/antigravity/sync_keyring.py` before launching `/usr/share/antigravity/antigravity-app` (installed once via `./exec.sh` option `1`). It reads the active token written by Cockpit Tools (`username="antigravity"` in GNOME Keyring) and mirrors it into `username="antigravity-unified"` while preserving `writer_id` and setting `id_token_email`.
+To make account switching in Cockpit Tools work seamlessly without manual commands, run option **`3` once** (also configured automatically by option `1`):
 
-#### Step-by-step account switching
+```bash
+./exec.sh 3
+```
 
-1. **Close running Antigravity App** (if it is already open, its `language_server` keeps the previous account in memory):
-   ```bash
-   pkill -f '/usr/share/antigravity/antigravity-app' || true
-   ```
-2. **Switch the account in Cockpit Tools**:
-   - Open **Cockpit Tools** -> **Antigravity** -> click **Play (Switch)** on the target account.
-   - Cockpit writes the fresh token to `username="antigravity"` in GNOME Keyring and launches `/usr/bin/antigravity` (or if it doesn't auto-launch, launch `antigravity-app` manually).
-3. **Sync runs automatically on startup**:
-   - The wrapper invokes `/usr/share/antigravity/sync_keyring.py` before `exec`ing `/usr/share/antigravity/antigravity-app`, so the new account is active right away.
+What `./exec.sh 3` (`helpers/fix_cockpit.sh`) sets up:
+1. Installs `libsecret-tools` (`secret-tool`) if missing.
+2. Deploys `/usr/share/antigravity/sync_keyring.py`, updates the `antigravity-app` launcher/symlinks, and adds the keyring sync hook to `/usr/share/antigravity-ide/bin/antigravity-ide`.
+3. Updates `~/.antigravity_cockpit/config.json` (WebSocket port `19528` and valid executable paths).
+4. Enables a `systemd --user` path watcher (`antigravity-keyring-sync.path` -> `antigravity-keyring-sync.service`) monitoring `~/.gemini/jetski-standalone-oauth-token` and `~/.antigravity_cockpit/current_account.json`:
+   - Every time you click **Play** in Cockpit Tools (for **Antigravity App**, **Antigravity IDE**, or **CLI**, whether *Switch only* or *Switch and launch*), the watcher immediately mirrors the token into `username="antigravity-unified"` (preserving `writer_id`, setting `id_token_email` / `id_token`), updates `~/.config/Antigravity/app_storage.json`, clears stale `credential-user-scope`, and restarts stale background `agy --hub` processes when the account changes.
+5. Runs an immediate sync and diagnostic check (verifying active keyring slots, the OAuth `aicode` scope, and checking for broken Cockpit account records that cause `PROXY_ACCOUNT_UNSUPPORTED`).
 
-#### Useful commands & notes
+#### Switching accounts after setup
 
-- **Sync keyring manually for `agy` CLI** (without launching Antigravity App):
-  ```bash
-  python3 -B /usr/share/antigravity/sync_keyring.py
-  ```
-- **Deploy updated launcher and `sync_keyring.py` without running a full reinstall**:
-  ```bash
-  sudo cp usr/share/antigravity/bin/antigravity-app /usr/share/antigravity/bin/antigravity-app
-  sudo ln -sf /usr/share/antigravity/bin/antigravity-app /usr/bin/antigravity-app
-  sudo ln -sf /usr/share/antigravity/bin/antigravity-app /usr/bin/antigravity
-  sudo cp usr/share/antigravity/sync_keyring.py /usr/share/antigravity/sync_keyring.py
-  ```
-- **IDE (`antigravity-ide`) vs App (`antigravity-app`)**:
-  Cockpit Tools switches `antigravity-ide` via `state.vscdb`, while `antigravity-app` and `agy` rely on GNOME Keyring (`antigravity-unified`).
+1. Open **Cockpit Tools** -> **Antigravity** -> click **Play** on the target account.
+2. That's it — the background watcher updates `antigravity-unified` automatically in real time (and both `antigravity-app` and `antigravity-ide` wrappers also sync on launch).
+
+> **Note:** If a specific account still prompts to sign in via Google after switching, its saved token in Cockpit Tools likely lacks the `https://www.googleapis.com/auth/aicode` scope (common for accounts imported from old refresh tokens). Delete that account card in Cockpit Tools and re-add it via **OAuth** (browser login).
 
 ---
 
@@ -190,6 +183,7 @@ WARMUP=true WARMUP_AUTO_CLOSE=true ./exec.sh
 ├── backup/                   # Directory for backup zip archives
 ├── helpers/
 │   ├── common.sh             # Color logging, sudo session keep-alive
+│   ├── fix_cockpit.sh        # One-time Cockpit Tools switching fix & systemd watcher
 │   ├── install.sh            # IDE, App, and CLI installer script
 │   ├── process.sh            # Process discovery and termination logic
 │   ├── sync.py               # Low-level Protobuf / SQLite synchronization
