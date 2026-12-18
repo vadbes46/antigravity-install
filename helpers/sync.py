@@ -2,7 +2,7 @@
 """
 Synchronize Antigravity conversation summary metadata between:
 1) ~/.gemini/antigravity/agyhub_summaries_proto.pb (standalone/hub format)
-2) ~/.config/Antigravity/User/globalStorage/state.vscdb (IDE format)
+2) ~/.config/Antigravity IDE/User/globalStorage/state.vscdb (IDE format)
 
 What this script does:
 - Reads summary entries from both sources.
@@ -156,7 +156,7 @@ def update_value(db, key, val):
 def main():
     active_gemini = os.path.expanduser('~/.gemini/antigravity')
     active_pb = os.path.join(active_gemini, 'agyhub_summaries_proto.pb')
-    active_db = os.path.expanduser('~/.config/Antigravity/User/globalStorage/state.vscdb')
+    active_db = os.path.expanduser('~/.config/Antigravity IDE/User/globalStorage/state.vscdb')
     
     print("=== Syncing Metadata ===")
     
@@ -216,16 +216,39 @@ def main():
         
     # 6. Force-kill IDE and standalone processes to apply changes
     print("\n=== Force-killing Active IDE & Standalone Processes ===")
-    mypid = os.getpid()
+    ancestors = set()
+    cur_pid = os.getpid()
+    while cur_pid > 1 and cur_pid not in ancestors:
+        ancestors.add(cur_pid)
+        try:
+            with open(f'/proc/{cur_pid}/stat', 'r') as f:
+                stat_tail = f.read().rsplit(')', 1)[1].split()
+                cur_pid = int(stat_tail[1])
+        except Exception:
+            break
+
     killed_any = False
     for pid in os.listdir('/proc'):
         if pid.isdigit():
+            pid_int = int(pid)
+            if pid_int in ancestors:
+                continue
             try:
                 with open(f'/proc/{pid}/cmdline', 'r') as f:
-                    cmd = f.read()
-                if ('antigravity-ide' in cmd or 'antigravity' in cmd) and int(pid) != mypid:
-                    print(f"Killing PID {pid}: {cmd[:50]}")
-                    os.kill(int(pid), signal.SIGKILL)
+                    cmd = f.read().replace('\x00', ' ')
+                try:
+                    exe = os.path.realpath(f'/proc/{pid}/exe')
+                except Exception:
+                    exe = ''
+                is_target = (
+                    '/usr/share/antigravity/' in cmd
+                    or '/usr/share/antigravity-ide/' in cmd
+                    or exe.startswith('/usr/share/antigravity/')
+                    or exe.startswith('/usr/share/antigravity-ide/')
+                )
+                if is_target:
+                    print(f"Killing PID {pid}: {cmd[:80]}")
+                    os.kill(pid_int, signal.SIGKILL)
                     killed_any = True
             except Exception:
                 pass

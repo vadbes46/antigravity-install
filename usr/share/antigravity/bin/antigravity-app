@@ -9,7 +9,7 @@ else
 fi
 
 if [ -f "$ANTIGRAVITY_PATH/sync_keyring.py" ]; then
-	python3 "$ANTIGRAVITY_PATH/sync_keyring.py" >/dev/null 2>&1 || true
+	python3 -B "$ANTIGRAVITY_PATH/sync_keyring.py" >/dev/null 2>&1 || true
 fi
 
-exec "$ANTIGRAVITY_PATH/antigravity" "$@"
+exec "$ANTIGRAVITY_PATH/antigravity-app" "$@"

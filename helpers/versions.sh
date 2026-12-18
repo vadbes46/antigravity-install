@@ -16,7 +16,7 @@ IDE_VERSIONS=(
     "2.10.0"
 )
 
-AGENT_VERSIONS=(
+APP_VERSIONS=(
     "2.0.0"
     "2.0.1"
     "2.0.2"
@@ -62,18 +62,25 @@ AGENT_VERSIONS=(
     "2.37.0"
     "2.38.0"
     "2.39.0"
+    "2.40.0"
+    "2.41.1"
+    "2.41.2"
+    "2.42.0"
 )
 
 CLI_VERSIONS=(
     "1.5.23"
     "1.5.25"
     "1.5.28"
+    "1.5.30"
+    "1.5.32"
+    "1.6.0"
 )
 
 # Runtime short-version -> full-build (<version>-<execution_id>) lookup maps
 # populated from local download/ archives and remote release sources.
 declare -gA IDE_BUILDS=()
-declare -gA AGENT_BUILDS=()
+declare -gA APP_BUILDS=()
 declare -gA CLI_BUILDS=()
 
 HUB_RELEASES_API_URL="https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/releases"
@@ -325,12 +332,12 @@ fetch_merged_builds_with_download_page() {
     fi
 }
 
-fetch_all_agent_builds_from_bucket() {
+fetch_all_app_builds_from_bucket() {
     fetch_merged_builds_with_download_page "$HUB_RELEASES_API_URL" 'antigravity-hub/[0-9]+\.[0-9]+\.[0-9]+-[0-9]+' 'antigravity-hub/'
 }
 
-fetch_latest_agent_build_from_bucket() {
-    fetch_all_agent_builds_from_bucket | tail -n 1
+fetch_latest_app_build_from_bucket() {
+    fetch_all_app_builds_from_bucket | tail -n 1
 }
 
 ide_build_exists_for_any_arch() {
@@ -504,10 +511,10 @@ refresh_versions_from_builds() {
     fi
 }
 
-refresh_agent_versions_from_remote() {
+refresh_app_versions_from_remote() {
     local builds
-    builds="$(fetch_all_agent_builds_from_bucket || true)"
-    refresh_versions_from_builds "AGENT_VERSIONS" "AGENT_BUILDS" "Antigravity_" "Agent Manager" "$builds"
+    builds="$(fetch_all_app_builds_from_bucket || true)"
+    refresh_versions_from_builds "APP_VERSIONS" "APP_BUILDS" "Antigravity_" "Antigravity App" "$builds"
 }
 
 refresh_cli_versions_from_remote() {

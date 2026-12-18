@@ -3,9 +3,9 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Directories
+# Directories (keep /usr/share/antigravity so Cockpit Tools detects the installed App)
 INSTALL_DIR_IDE="/usr/share/antigravity-ide"
-INSTALL_DIR_AGENT="/usr/share/antigravity"
+INSTALL_DIR_APP="/usr/share/antigravity"
 CLI_BIN_DIR="${CLI_BIN_DIR:-$HOME/.local/bin}"
 CLI_BIN_PATH="$CLI_BIN_DIR/agy"
 BIN_DIR="/usr/bin"
@@ -16,17 +16,18 @@ MIME_DIR="/usr/share/mime/packages"
 DOWNLOAD_DIR="$SCRIPT_DIR/download"
 REPO_BACKUP_DIR="$SCRIPT_DIR/backup"
 INSTALL_IDE="${INSTALL_IDE:-}"
-INSTALL_AGENT="${INSTALL_AGENT:-}"
+INSTALL_APP="${INSTALL_APP:-}"
 INSTALL_CLI="${INSTALL_CLI:-}"
 BACKUP_DATA="${BACKUP_DATA:-}"
 CLEAN_ALL="${CLEAN_ALL:-}"
+WARMUP="${WARMUP:-false}"
 WARMUP_AUTO_CLOSE="${WARMUP_AUTO_CLOSE:-false}"
 
 IDE_VERSION="${IDE_VERSION:-}"
-AGENT_VERSION="${AGENT_VERSION:-}"
+APP_VERSION="${APP_VERSION:-}"
 CLI_VERSION="${CLI_VERSION:-}"
 IDE_URL="${IDE_URL:-}"
-AGENT_URL="${AGENT_URL:-}"
+APP_URL="${APP_URL:-}"
 CLI_URL="${CLI_URL:-}"
 
 . "$SCRIPT_DIR/helpers/common.sh"
@@ -106,11 +107,11 @@ if [ -t 0 ]; then
             *) INSTALL_IDE="true" ;;
         esac
     fi
-    if [ -z "$INSTALL_AGENT" ]; then
-        read -r -p "Install Antigravity Agent Manager? [Y/n]: " agent_choice
-        case "$agent_choice" in
-            [nN]|[nN][oO]) INSTALL_AGENT="false" ;;
-            *) INSTALL_AGENT="true" ;;
+    if [ -z "$INSTALL_APP" ]; then
+        read -r -p "Install Antigravity App? [Y/n]: " app_choice
+        case "$app_choice" in
+            [nN]|[nN][oO]) INSTALL_APP="false" ;;
+            *) INSTALL_APP="true" ;;
         esac
     fi
     if [ -z "$INSTALL_CLI" ]; then
@@ -122,37 +123,37 @@ if [ -t 0 ]; then
     fi
 fi
 INSTALL_IDE="${INSTALL_IDE:-true}"
-INSTALL_AGENT="${INSTALL_AGENT:-true}"
+INSTALL_APP="${INSTALL_APP:-true}"
 INSTALL_CLI="${INSTALL_CLI:-true}"
 
-if [ "$INSTALL_IDE" != "true" ] && [ "$INSTALL_AGENT" != "true" ] && [ "$INSTALL_CLI" != "true" ]; then
-    log_warn "Neither Antigravity IDE, Agent Manager, nor CLI selected for installation. Nothing to do."
+if [ "$INSTALL_IDE" != "true" ] && [ "$INSTALL_APP" != "true" ] && [ "$INSTALL_CLI" != "true" ]; then
+    log_warn "Neither Antigravity IDE, App, nor CLI selected for installation. Nothing to do."
     exit 0
 fi
 
 [ "$INSTALL_IDE" = "true" ] && refresh_ide_versions_from_remote
-[ "$INSTALL_AGENT" = "true" ] && refresh_agent_versions_from_remote
+[ "$INSTALL_APP" = "true" ] && refresh_app_versions_from_remote
 [ "$INSTALL_CLI" = "true" ] && refresh_cli_versions_from_remote
 
 # Default versions are the latest build values from the version maps above.
 DEFAULT_IDE_VERSION="$(latest_build_from_map "IDE_BUILDS")"
-DEFAULT_AGENT_VERSION="$(latest_build_from_map "AGENT_BUILDS")"
+DEFAULT_APP_VERSION="$(latest_build_from_map "APP_BUILDS")"
 DEFAULT_CLI_VERSION="$(latest_build_from_map "CLI_BUILDS")"
 IDE_SHORT_VERSION_LIST="$(short_versions_list "${IDE_VERSIONS[@]}")"
-AGENT_SHORT_VERSION_LIST="$(short_versions_list "${AGENT_VERSIONS[@]}")"
+APP_SHORT_VERSION_LIST="$(recent_short_versions_list 12 "${APP_VERSIONS[@]}")"
 CLI_SHORT_VERSION_LIST="$(recent_short_versions_list 12 "${CLI_VERSIONS[@]}")"
 DEFAULT_IDE_SHORT_VERSION="${DEFAULT_IDE_VERSION%%-*}"
-DEFAULT_AGENT_SHORT_VERSION="${DEFAULT_AGENT_VERSION%%-*}"
+DEFAULT_APP_SHORT_VERSION="${DEFAULT_APP_VERSION%%-*}"
 DEFAULT_CLI_SHORT_VERSION="${DEFAULT_CLI_VERSION%%-*}"
 
 # Interactive version selection if run in terminal without any parameters
-if [ -t 0 ] && [ -z "$IDE_VERSION" ] && [ -z "$AGENT_VERSION" ] && [ -z "$CLI_VERSION" ] && [ -z "$IDE_URL" ] && [ -z "$AGENT_URL" ] && [ -z "$CLI_URL" ]; then
+if [ -t 0 ] && [ -z "$IDE_VERSION" ] && [ -z "$APP_VERSION" ] && [ -z "$CLI_VERSION" ] && [ -z "$IDE_URL" ] && [ -z "$APP_URL" ] && [ -z "$CLI_URL" ]; then
     echo -e "${CYAN}==================================================${NC}"
     echo -e "${CYAN}      Antigravity Installation Configuration      ${NC}"
     echo -e "${CYAN}==================================================${NC}"
     label_parts=()
     [ "$INSTALL_IDE" = "true" ] && label_parts+=("IDE: ${DEFAULT_IDE_SHORT_VERSION:-unavailable}")
-    [ "$INSTALL_AGENT" = "true" ] && label_parts+=("Agent: ${DEFAULT_AGENT_SHORT_VERSION:-unavailable}")
+    [ "$INSTALL_APP" = "true" ] && label_parts+=("App: ${DEFAULT_APP_SHORT_VERSION:-unavailable}")
     [ "$INSTALL_CLI" = "true" ] && label_parts+=("CLI: ${DEFAULT_CLI_SHORT_VERSION:-unavailable}")
     joined_label="$(join_with_comma "${label_parts[@]}")"
 
@@ -168,9 +169,9 @@ if [ -t 0 ] && [ -z "$IDE_VERSION" ] && [ -z "$AGENT_VERSION" ] && [ -z "$CLI_VE
             read -r -p "Enter Antigravity IDE version or build [$IDE_SHORT_VERSION_LIST or full hash] [$DEFAULT_IDE_VERSION]: " input_ide_ver
             IDE_VERSION="${input_ide_ver:-$DEFAULT_IDE_VERSION}"
         fi
-        if [ "$INSTALL_AGENT" = "true" ]; then
-            read -r -p "Enter Agent Manager version or build [$AGENT_SHORT_VERSION_LIST or full hash] [$DEFAULT_AGENT_VERSION]: " input_mgr_ver
-            AGENT_VERSION="${input_mgr_ver:-$DEFAULT_AGENT_VERSION}"
+        if [ "$INSTALL_APP" = "true" ]; then
+            read -r -p "Enter Antigravity App version or build [$APP_SHORT_VERSION_LIST or full hash] [$DEFAULT_APP_VERSION]: " input_app_ver
+            APP_VERSION="${input_app_ver:-$DEFAULT_APP_VERSION}"
         fi
         if [ "$INSTALL_CLI" = "true" ]; then
             read -r -p "Enter Antigravity CLI version or build [$CLI_SHORT_VERSION_LIST or full hash] [$DEFAULT_CLI_VERSION]: " input_cli_ver
@@ -181,9 +182,9 @@ if [ -t 0 ] && [ -z "$IDE_VERSION" ] && [ -z "$AGENT_VERSION" ] && [ -z "$CLI_VE
             read -r -p "Enter IDE Download URL [Leave blank to use default version]: " input_ide_url
             IDE_URL="$input_ide_url"
         fi
-        if [ "$INSTALL_AGENT" = "true" ]; then
-            read -r -p "Enter Agent Manager Download URL [Leave blank to use default version]: " input_mgr_url
-            AGENT_URL="$input_mgr_url"
+        if [ "$INSTALL_APP" = "true" ]; then
+            read -r -p "Enter Antigravity App Download URL [Leave blank to use default version]: " input_app_url
+            APP_URL="$input_app_url"
         fi
         if [ "$INSTALL_CLI" = "true" ]; then
             read -r -p "Enter CLI Download URL [Leave blank to use default version]: " input_cli_url
@@ -216,17 +217,17 @@ CLEAN_ALL="${CLEAN_ALL:-false}"
 
 # Fall back to default versions if not customized
 IDE_VERSION="${IDE_VERSION:-$DEFAULT_IDE_VERSION}"
-AGENT_VERSION="${AGENT_VERSION:-$DEFAULT_AGENT_VERSION}"
+APP_VERSION="${APP_VERSION:-$DEFAULT_APP_VERSION}"
 CLI_VERSION="${CLI_VERSION:-$DEFAULT_CLI_VERSION}"
 IDE_VERSION="$(resolve_version_from_map "$IDE_VERSION" "IDE_BUILDS")"
-AGENT_VERSION="$(resolve_version_from_map "$AGENT_VERSION" "AGENT_BUILDS")"
+APP_VERSION="$(resolve_version_from_map "$APP_VERSION" "APP_BUILDS")"
 CLI_VERSION="$(resolve_version_from_map "$CLI_VERSION" "CLI_BUILDS")"
 
 if [ "$INSTALL_IDE" = "true" ]; then
     require_resolved_build "Antigravity IDE" "$IDE_VERSION" "$IDE_URL" "Antigravity_IDE_"
 fi
-if [ "$INSTALL_AGENT" = "true" ]; then
-    require_resolved_build "Antigravity Agent Manager" "$AGENT_VERSION" "$AGENT_URL" "Antigravity_"
+if [ "$INSTALL_APP" = "true" ]; then
+    require_resolved_build "Antigravity App" "$APP_VERSION" "$APP_URL" "Antigravity_"
 fi
 if [ "$INSTALL_CLI" = "true" ]; then
     require_resolved_build "Antigravity CLI" "$CLI_VERSION" "$CLI_URL" "Antigravity_CLI_"
@@ -234,12 +235,12 @@ fi
 
 selected_names=()
 [ "$INSTALL_IDE" = "true" ] && selected_names+=("Antigravity IDE")
-[ "$INSTALL_AGENT" = "true" ] && selected_names+=("Agent Manager")
+[ "$INSTALL_APP" = "true" ] && selected_names+=("Antigravity App")
 [ "$INSTALL_CLI" = "true" ] && selected_names+=("Antigravity CLI")
 log_info "Starting $(join_with_comma "${selected_names[@]}") installation..."
 ensure_sudo_session
 
-if [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_AGENT" = "true" ]; then
+if [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_APP" = "true" ]; then
     # 1. Terminate running processes to avoid file lock issues
     log_info "Checking for running instances of Antigravity and Cockpit Tools..."
     terminate_antigravity_processes "installation pre-cleanup" "1.5" "false"
@@ -254,7 +255,7 @@ if [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_AGENT" = "true" ]; then
 fi
 
 # 3. Remove previous install directories for selected components
-if [ "$INSTALL_AGENT" = "true" ]; then
+if [ "$INSTALL_APP" = "true" ]; then
     log_info "Removing existing antigravity package (if installed)..."
     if dpkg -s antigravity >/dev/null 2>&1; then
         sudo apt purge -y antigravity >/dev/null
@@ -262,10 +263,10 @@ if [ "$INSTALL_AGENT" = "true" ]; then
     else
         log_info "Antigravity package is not installed, skipping package removal."
     fi
-    log_info "Removing previous Agent Manager install directory: /usr/share/antigravity"
+    log_info "Removing previous Antigravity App install directory: /usr/share/antigravity"
     sudo rm -rf /usr/share/antigravity "$HOME/.local/share/antigravity"
-    sudo rm -f "$BIN_DIR/antigravity" "$DESKTOP_DIR/antigravity.desktop" "$BASH_COMP_DIR/antigravity"
-    sudo rm -f "$ICONS_DIR/256x256/apps/antigravity.png" "$ICONS_DIR/scalable/apps/antigravity.svg"
+    sudo rm -f "$BIN_DIR/antigravity" "$BIN_DIR/antigravity-app" "$DESKTOP_DIR/antigravity.desktop" "$DESKTOP_DIR/antigravity-app.desktop" "$BASH_COMP_DIR/antigravity"
+    sudo rm -f "$ICONS_DIR/256x256/apps/antigravity.png" "$ICONS_DIR/scalable/apps/antigravity.svg" "$ICONS_DIR/256x256/apps/antigravity-app.png" "$ICONS_DIR/scalable/apps/antigravity-app.svg"
 fi
 
 if [ "$INSTALL_IDE" = "true" ]; then
@@ -334,13 +335,13 @@ if [ "$CLEAN_ALL" = "true" ]; then
 else
     log_info "CLEAN_ALL=false, preserving existing user data."
 fi
-if [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_AGENT" = "true" ]; then
+if [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_APP" = "true" ]; then
     sleep 5
 fi
 # 4. Setup folders
 mkdir -p "$DOWNLOAD_DIR"
 sudo mkdir -p "$BIN_DIR"
-if [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_AGENT" = "true" ]; then
+if [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_APP" = "true" ]; then
     sudo mkdir -p "$DESKTOP_DIR"
 fi
 if [ "$INSTALL_IDE" = "true" ]; then
@@ -348,8 +349,8 @@ if [ "$INSTALL_IDE" = "true" ]; then
     sudo mkdir -p "$BASH_COMP_DIR"
     sudo mkdir -p "$MIME_DIR"
 fi
-if [ "$INSTALL_AGENT" = "true" ]; then
-    sudo mkdir -p "$INSTALL_DIR_AGENT"
+if [ "$INSTALL_APP" = "true" ]; then
+    sudo mkdir -p "$INSTALL_DIR_APP"
 fi
 if [ "$INSTALL_CLI" = "true" ]; then
     mkdir -p "$CLI_BIN_DIR"
@@ -394,45 +395,46 @@ if [ "$INSTALL_IDE" = "true" ]; then
     fi
 fi
 
-# 6. Install Antigravity Agent Manager
-if [ "$INSTALL_AGENT" = "true" ]; then
-    log_info "Installing Antigravity Agent Manager..."
-    AGENT_ARCHIVE="$DOWNLOAD_DIR/Antigravity_${AGENT_VERSION}.tar.gz"
-    AGENT_CLEANUP_ARCHIVE=""
-    if [ -n "$AGENT_URL" ]; then
-        AGENT_ARCHIVE="$(mktemp "$DOWNLOAD_DIR/.Antigravity_custom.XXXXXX.tar.gz")"
-        AGENT_CLEANUP_ARCHIVE="$AGENT_ARCHIVE"
-        log_info "Downloading Agent Manager from: $AGENT_URL"
-        download_file_with_progress "$AGENT_URL" "$AGENT_ARCHIVE" "Antigravity Agent Manager"
-    elif [ ! -f "$AGENT_ARCHIVE" ]; then
-        log_info "Antigravity Agent Manager version $AGENT_VERSION not found in $DOWNLOAD_DIR. Downloading..."
-        AGENT_URL="https://storage.googleapis.com/antigravity-public/antigravity-hub/${AGENT_VERSION}/${ARCH_DIR}/Antigravity.tar.gz"
-        log_info "Downloading Agent Manager from: $AGENT_URL"
-        download_file_with_progress "$AGENT_URL" "$AGENT_ARCHIVE" "Antigravity Agent Manager"
+# 6. Install Antigravity App
+if [ "$INSTALL_APP" = "true" ]; then
+    log_info "Installing Antigravity App..."
+    APP_ARCHIVE="$DOWNLOAD_DIR/Antigravity_${APP_VERSION}.tar.gz"
+    APP_CLEANUP_ARCHIVE=""
+    if [ -n "$APP_URL" ]; then
+        APP_ARCHIVE="$(mktemp "$DOWNLOAD_DIR/.Antigravity_custom.XXXXXX.tar.gz")"
+        APP_CLEANUP_ARCHIVE="$APP_ARCHIVE"
+        log_info "Downloading Antigravity App from: $APP_URL"
+        download_file_with_progress "$APP_URL" "$APP_ARCHIVE" "Antigravity App"
+    elif [ ! -f "$APP_ARCHIVE" ]; then
+        log_info "Antigravity App version $APP_VERSION not found in $DOWNLOAD_DIR. Downloading..."
+        APP_URL="https://storage.googleapis.com/antigravity-public/antigravity-hub/${APP_VERSION}/${ARCH_DIR}/Antigravity.tar.gz"
+        log_info "Downloading Antigravity App from: $APP_URL"
+        download_file_with_progress "$APP_URL" "$APP_ARCHIVE" "Antigravity App"
     fi
 
-    if [ -f "$AGENT_ARCHIVE" ]; then
-        log_info "Extracting Antigravity Agent Manager archive..."
-        sudo tar --no-same-owner --owner=0 --group=0 -xzf "$AGENT_ARCHIVE" -C "$INSTALL_DIR_AGENT" --strip-components=1
+    if [ -f "$APP_ARCHIVE" ]; then
+        log_info "Extracting Antigravity App archive..."
+        sudo tar --no-same-owner --owner=0 --group=0 -xzf "$APP_ARCHIVE" -C "$INSTALL_DIR_APP" --strip-components=1
 
-        log_info "Installing Antigravity launcher into $INSTALL_DIR_AGENT/bin..."
-        sudo mkdir -p "$INSTALL_DIR_AGENT/bin"
-        sudo cp "$SCRIPT_DIR/usr/share/antigravity/bin/antigravity" "$INSTALL_DIR_AGENT/bin/antigravity"
-        sudo cp "$SCRIPT_DIR/usr/share/antigravity/sync_keyring.py" "$INSTALL_DIR_AGENT/sync_keyring.py"
+        log_info "Installing Antigravity App launcher into $INSTALL_DIR_APP/bin..."
+        sudo mkdir -p "$INSTALL_DIR_APP/bin"
+        sudo cp "$SCRIPT_DIR/usr/share/antigravity/bin/antigravity-app" "$INSTALL_DIR_APP/bin/antigravity-app"
+        sudo chmod 0755 "$INSTALL_DIR_APP/bin/antigravity-app"
+        sudo cp "$SCRIPT_DIR/usr/share/antigravity/sync_keyring.py" "$INSTALL_DIR_APP/sync_keyring.py"
 
         # Cockpit Tools detects the Antigravity version from resources/app/product.json.
         log_info "Writing version metadata for Cockpit Tools detection..."
-        AGENT_SHORT_VERSION="${AGENT_VERSION%%-*}"
-        sudo mkdir -p "$INSTALL_DIR_AGENT/resources/app"
-        sudo cp "$SCRIPT_DIR/usr/share/antigravity/resources/app/product.json" "$INSTALL_DIR_AGENT/resources/app/product.json"
-        sudo sed -i "s/__AGENT_SHORT_VERSION__/$AGENT_SHORT_VERSION/g" "$INSTALL_DIR_AGENT/resources/app/product.json"
+        APP_SHORT_VERSION="${APP_VERSION%%-*}"
+        sudo mkdir -p "$INSTALL_DIR_APP/resources/app"
+        sudo cp "$SCRIPT_DIR/usr/share/antigravity/resources/app/product.json" "$INSTALL_DIR_APP/resources/app/product.json"
+        sudo sed -i "s/__APP_SHORT_VERSION__/$APP_SHORT_VERSION/g" "$INSTALL_DIR_APP/resources/app/product.json"
 
-        # Fix Electron SUID sandbox permission issue for Agent Manager
-        log_info "Configuring SUID sandbox for Agent Manager..."
-        sudo chmod 4755 "$INSTALL_DIR_AGENT/chrome-sandbox" || log_warn "Could not change permissions of chrome-sandbox."
+        # Fix Electron SUID sandbox permission issue for Antigravity App
+        log_info "Configuring SUID sandbox for Antigravity App..."
+        sudo chmod 4755 "$INSTALL_DIR_APP/chrome-sandbox" || log_warn "Could not change permissions of chrome-sandbox."
     fi
-    if [ -n "$AGENT_CLEANUP_ARCHIVE" ]; then
-        rm -f "$AGENT_CLEANUP_ARCHIVE"
+    if [ -n "$APP_CLEANUP_ARCHIVE" ]; then
+        rm -f "$APP_CLEANUP_ARCHIVE"
     fi
 fi
 
@@ -500,8 +502,10 @@ log_info "Creating executable launch wrappers..."
 if [ "$INSTALL_IDE" = "true" ]; then
     sudo ln -sf "$INSTALL_DIR_IDE/bin/antigravity-ide" /usr/bin/antigravity-ide || log_warn "Could not create /usr/bin/antigravity-ide symlink."
 fi
-if [ "$INSTALL_AGENT" = "true" ]; then
-    sudo ln -sf "$INSTALL_DIR_AGENT/bin/antigravity" /usr/bin/antigravity || log_warn "Could not create /usr/bin/antigravity symlink."
+if [ "$INSTALL_APP" = "true" ]; then
+    sudo ln -sf "$INSTALL_DIR_APP/bin/antigravity-app" /usr/bin/antigravity-app || log_warn "Could not create /usr/bin/antigravity-app symlink."
+    # Keep /usr/bin/antigravity alias because Cockpit Tools launches Antigravity App via /usr/bin/antigravity.
+    sudo ln -sf "$INSTALL_DIR_APP/bin/antigravity-app" /usr/bin/antigravity || log_warn "Could not create /usr/bin/antigravity symlink."
 fi
 if [ "$INSTALL_CLI" = "true" ]; then
     sudo ln -sf "$CLI_BIN_PATH" /usr/bin/agy || log_warn "Could not create /usr/bin/agy symlink."
@@ -510,7 +514,7 @@ fi
 # 9. Install Icons
 apps_to_icon=()
 [ "$INSTALL_IDE" = "true" ] && apps_to_icon+=("antigravity-ide")
-[ "$INSTALL_AGENT" = "true" ] && apps_to_icon+=("antigravity")
+[ "$INSTALL_APP" = "true" ] && apps_to_icon+=("antigravity-app")
 
 if [ ${#apps_to_icon[@]} -gt 0 ]; then
     log_info "Installing desktop icons..."
@@ -524,14 +528,14 @@ if [ ${#apps_to_icon[@]} -gt 0 ]; then
 fi
 
 # 10. Create Desktop Launchers
-if [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_AGENT" = "true" ]; then
+if [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_APP" = "true" ]; then
     log_info "Creating .desktop launcher files..."
     if [ "$INSTALL_IDE" = "true" ]; then
         sudo cp "$SCRIPT_DIR/usr/share/applications/antigravity-ide.desktop" "$DESKTOP_DIR/antigravity-ide.desktop"
         sudo cp "$SCRIPT_DIR/usr/share/applications/antigravity-ide-url-handler.desktop" "$DESKTOP_DIR/antigravity-ide-url-handler.desktop"
     fi
-    if [ "$INSTALL_AGENT" = "true" ]; then
-        sudo cp "$SCRIPT_DIR/usr/share/applications/antigravity.desktop" "$DESKTOP_DIR/antigravity.desktop"
+    if [ "$INSTALL_APP" = "true" ]; then
+        sudo cp "$SCRIPT_DIR/usr/share/applications/antigravity-app.desktop" "$DESKTOP_DIR/antigravity-app.desktop"
     fi
 
     # Update desktop database and icon cache
@@ -573,17 +577,17 @@ if [ "$INSTALL_IDE" = "true" ] && command -v cockpit-tools >/dev/null 2>&1; then
 fi
 
 # 14. Initialize runtime data directories (first-run warmup)
-if [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_AGENT" = "true" ]; then
+if [ "$WARMUP" = "true" ] && { [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_APP" = "true" ]; }; then
     log_info "Starting installed application(s) briefly to initialize runtime directories..."
-    warmup_agent_pid=""
+    warmup_app_pid=""
     warmup_ide_pid=""
 
-    if [ "$INSTALL_AGENT" = "true" ]; then
-        if command -v antigravity >/dev/null 2>&1; then
-            antigravity >/dev/null 2>&1 &
-            warmup_agent_pid=$!
+    if [ "$INSTALL_APP" = "true" ]; then
+        if command -v antigravity-app >/dev/null 2>&1; then
+            antigravity-app >/dev/null 2>&1 &
+            warmup_app_pid=$!
         else
-            log_warn "antigravity command not found for warmup."
+            log_warn "antigravity-app command not found for warmup."
         fi
     fi
 
@@ -597,11 +601,11 @@ if [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_AGENT" = "true" ]; then
     fi
 
     # Wait until installation_id files are created for selected applications (max 10s).
-    agent_installation_id="$HOME/.gemini/antigravity/installation_id"
+    app_installation_id="$HOME/.gemini/antigravity/installation_id"
     ide_installation_id="$HOME/.gemini/antigravity-ide/installation_id"
     for _ in $(seq 1 20); do
         ready=true
-        if [ "$INSTALL_AGENT" = "true" ] && [ ! -f "$agent_installation_id" ]; then
+        if [ "$INSTALL_APP" = "true" ] && [ ! -f "$app_installation_id" ]; then
             ready=false
         fi
         if [ "$INSTALL_IDE" = "true" ] && [ ! -f "$ide_installation_id" ]; then
@@ -614,7 +618,7 @@ if [ "$INSTALL_IDE" = "true" ] || [ "$INSTALL_AGENT" = "true" ]; then
     done
 
     if [ "$WARMUP_AUTO_CLOSE" = "true" ]; then
-        warmup_pids="$(echo "$warmup_agent_pid $warmup_ide_pid" | xargs)"
+        warmup_pids="$(echo "$warmup_app_pid $warmup_ide_pid" | xargs)"
         if [ -n "$warmup_pids" ]; then
             kill -15 $warmup_pids 2>/dev/null || true
             sleep 1
@@ -642,8 +646,8 @@ echo -e "\n${GREEN}You can now launch the applications:${NC}"
 if [ "$INSTALL_IDE" = "true" ]; then
     echo -e "• ${CYAN}Antigravity IDE${NC} (via application menu or by running: ${YELLOW}antigravity-ide${NC})"
 fi
-if [ "$INSTALL_AGENT" = "true" ]; then
-    echo -e "• ${CYAN}Antigravity Agent Manager${NC} (via application menu or by running: ${YELLOW}antigravity${NC})"
+if [ "$INSTALL_APP" = "true" ]; then
+    echo -e "• ${CYAN}Antigravity App${NC} (via application menu or by running: ${YELLOW}antigravity-app${NC})"
 fi
 if [ "$INSTALL_CLI" = "true" ]; then
     echo -e "• ${CYAN}Antigravity CLI${NC} (by running: ${YELLOW}agy${NC})"
